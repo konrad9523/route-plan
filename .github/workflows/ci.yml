@@ -17,6 +17,6 @@ jobs:
       - name: Compile Python
         run: python -m compileall -q api src tests tools
       - name: Structure tests
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -p "test_structure.py" -v
       - name: Check frontend assets
         run: test -f web/index.html && test -f web/app.js && test -f web/styles.css

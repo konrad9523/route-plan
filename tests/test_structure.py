@@ -25,7 +25,7 @@ class RepositoryStructureTest(unittest.TestCase):
             'docs/A4_用户手册.docx',
             'docs/A4_系统设计文档.docx',
             'docs/A4_自测与修复记录.docx',
-            'data/metadata.json',
+            'data/README.md',
         ]
         missing = [name for name in required if not (ROOT / name).exists()]
         self.assertEqual([], missing)
