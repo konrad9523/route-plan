@@ -1,180 +1,115 @@
-# G4 车辆导航可视化
+# 路径规划引擎（route-plan）
 
-基于 Leaflet、Python 本地服务和 SQLite 路网的车辆导航可视化课程作业。前端负责地图交互、路线候选、交通事件、车辆动画和算法成果展示；后端负责路网吸附、路径搜索和多路径规划。
+> **G4「路径规划引擎组」课程项目**
+> 一个可独立运行的路径规划引擎与可视化演示系统。
 
-A4 负责：前端界面、地图可视化、路线摘要、车辆动画、分享导出和自测文档。
+在真实 OSM 路网上规划路线，并把**搜索过程**可视化。
+核心算法零第三方依赖，只用 Python 标准库。
+
+---
+
+## 快速开始
+
+需要 **Python 3.10 以上**。
+
+### 方式一：直接跑（不安装，最少步骤）
+
+**下面两条命令都在仓库根目录执行**：
+
+```powershell
+python -m unittest discover -s tests -v          # 跑测试（56 项）
+python -m uvicorn api.main:app --port 8077       # 启动可视化服务
+```
+
+然后浏览器打开 <http://127.0.0.1:8077>：点两下选起终点 → 点「开始」算路 → 点「播放」看搜索动画。
+
+> **核心算法零第三方依赖**，所以跑测试不需要装任何东西。
+> `path_planning` 在 `src/` 下，测试与脚本已通过
+> [`tests/_bootstrap.py`](tests/_bootstrap.py) 自动处理，不必手工设 `PYTHONPATH`。
+> 但**必须在仓库根目录执行**——这是唯一的要求。
+
+### 方式二：安装成包（想在任意目录运行 / 用 IDE 更好补全）
+
+```powershell
+# 1) 建虚拟环境（可选但推荐）
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2) 安装核心包（零依赖）
+python -m pip install -e .
+
+# 3) 需要 HTTP 服务或跑测试时，装上对应依赖
+python -m pip install -e ".[api,test]"
+
+# 4) 需要教学脚本（osmnx/folium，较重）时
+python -m pip install -e ".[demo]"
+```
+
+装好之后，**在任何目录**都能 `import path_planning`（IDE 补全、脚本复用都方便）：
+
+```powershell
+python -c "import path_planning; print(path_planning.__file__)"
+```
+
+> 依赖声明见 [`pyproject.toml`](pyproject.toml)：
+> `dependencies = []` 是**刻意留空的**——核心算法只用标准库，
+> fastapi/uvicorn 属于 `api` 可选组，osmnx 属于 `demo` 可选组。
+>
+> ⚠️ **但启动服务仍然必须在仓库根目录**，安装并不能改变这一点。
+> 原因有两个，都实测确认过：
+>
+> 1. `api/` **不在安装的包范围内**（它是仓库里的脚本目录，不是库），
+>    从别处执行 `python -m uvicorn api.main:app` 会报
+>    `ModuleNotFoundError: No module named 'api'`
+> 2. 服务按**相对仓库根**的路径读 `data/campus_552.graphml` 与 `web/index.html`
+>
+> 也就是说：**安装解决的是"导入 path_planning"，不是"换目录运行服务"。**
+
+---
+
+## 当前进度
+
+| 已完成 | 计划中 |
+|---|---|
+| 真实 OSM 路网加载（552 节点 / 1400 边） | 地标启发式（ALT） |
+| Dijkstra 与 A\*（含启发式一致性校验） | 双向 A\*、CH 收缩层次 |
+| 搜索过程记录与动画（`SearchTrace`） | 多路径、交通模拟 |
+| HTTP 接口 + 浏览器可视化 | |
+| 4 种偏好（最快 / 最短 / 避开收费 / 避开高速） | |
+
+---
 
 ## 目录结构
 
 ```text
-.
-├─ .github/workflows/ci.yml     # 源码结构检查
-├─ api/                         # 本地 HTTP 入口
-│  ├─ server.py                 # 导航服务入口
-│  └─ a3_server.py              # A3 性能服务入口
-├─ data/                        # 小体积元数据；SQLite/CH 缓存不进 Git
-│  ├─ metadata.json
-│  ├─ merge9/                   # 数据验收与来源清单
-│  ├─ server/                   # 运行时数据库目录（空占位）
-│  └─ ch-cache/                 # CH 缓存目录（空占位）
-├─ docs/                        # A4 文档、接口协议、数据说明
-├─ src/path_planning/           # 路网服务、多路径、交通、A3 适配
-├─ tests/                       # 结构/导入烟雾测试
-├─ tools/                       # 数据处理、CH 回放、打包脚本
-├─ web/                         # 前端页面、Leaflet、API 客户端
-│  ├─ index.html
-│  ├─ app.js
-│  ├─ styles.css
-│  ├─ assets/leaflet/
-│  └─ mock/
-├─ workspaces/                  # A2/A3 工作区说明（大文件不进 Git）
-├─ CHANGELOG.md
-├─ LICENSE
-├─ pyproject.toml
-├─ requirements.txt
-└─ start-server.bat
+src/path_planning/   规划内核（纯标准库，算法的唯一正式位置）
+api/                 HTTP 服务（FastAPI）
+web/                 前端页面（Leaflet）
+tests/               测试
+tools/               自检脚本
+data/                路网数据
+docs/                项目文档
+docs/learning/osmnx_demo/   OSMnx 教学脚本（真实 OSM 数据练习）
+workspaces/          五个角色的成果区
 ```
 
-## 运行源码
+> **为什么 `path_planning` 在 `src/` 下**：源码与文档、数据、脚本混在根目录时
+> 分不清哪些是"产品代码"。放进 `src/` 后根目录只剩四类东西——
+> **源码、测试、数据、文档**。
+>
+> 包名没有变（`import path_planning` 照旧），但**它不在仓库根目录了**，
+> 所以测试与脚本需要先让 `src/` 进入 `sys.path`：
+> 测试已统一通过 [`tests/_bootstrap.py`](tests/_bootstrap.py) 处理，无需你操心。
 
-### 1. 准备 Python
+---
 
-- Python 3.10+
-- 安装依赖：
+## 更多信息
 
-```bat
-python -m pip install -r requirements.txt
-```
+- **文档导航** → [`docs/README.md`](docs/README.md)
+- **代码现状与已知限制** → [`docs/development/路径规划模块开发说明.md`](docs/development/路径规划模块开发说明.md)
+- **数据说明** → [`data/README.md`](data/README.md)
+- **协作规范** → [`docs/operations/团队协作与项目管理原则.md`](docs/operations/团队协作与项目管理原则.md)
+- **版本变化** → [`CHANGELOG.md`](CHANGELOG.md)
 
-`pyproject.toml` 声明了 `numpy`；A2/A3 运行还需要对应的算法运行时。
-
-### 2. 准备路网数据
-
-仓库不提交大文件，因为广东 SQLite 约 1.86 GiB、CH 缓存约 85 MiB、桌面包约 1 GiB，超过 GitHub 单文件 100 MiB 限制。
-
-两种方式：
-
-1. **使用完整桌面包**：从 GitHub Releases 下载 `G4VehicleNavigation-desktop-v3.1.4-full.zip`，解压后双击 `Start-G4.bat`（推荐验收/答辩）。
-2. **源码开发**：把 `data` 目录放到仓库根目录，结构为：
-
-```text
-data/
-├─ server/
-│  ├─ guangdong-roads.sqlite
-│  ├─ shenzhen-roads.sqlite
-│  └─ nanshan-roads.sqlite
-├─ ch-cache/
-│  └─ g4-guangdong-ch-*.cache
-└─ ch-events-guangdong.json
-```
-
-也可以设置：
-
-```bat
-set G4_DATA_ROOT=D:\G4\data
-```
-
-### 3. 启动
-
-```bat
-start-server.bat
-```
-
-或：
-
-```bat
-python api\server.py
-```
-
-浏览器打开 `http://127.0.0.1:5173/`。
-
-`api/server.py` 会把仓库根目录加入 `sys.path`，从 `src.path_planning.navigation_server` 启动服务，静态页面从 `web/` 读取。
-
-### 4. 桌面包
-
-完整包包含：
-
-- 最终 Web UI
-- merge9 三套路网
-- CH 缓存
-- Python / pywebview 运行时
-- A2/A3 运行时
-- `docs/A4_*.docx`
-
-入口：`Start-G4.bat` 或 `G4VehicleNavigation.exe`。
-
-## 主要接口
-
-| 接口 | 用途 |
-|---|---|
-| `POST /api/route` | 单路线（Dijkstra/A*/双向 A*/CH） |
-| `POST /api/v1/routes/multi` | 多路径、偏好、交通、能耗 |
-| `POST /api/v1/routes/reroute` | 拥堵/封路/偏航/低电量/手动重规划 |
-| `GET /api/v1/traffic/scenario` | 交通拥堵图层 |
-| `POST /api/external-routes` | OSRM / Valhalla 外部路线 |
-| `GET /api/health` | 服务和数据集状态 |
-| `POST /api/startup/retry` | 启动重试 |
-| `GET /api/ch/events` | CH 预处理回放 |
-
-## 文档
-
-- [A4 可视化实现说明](docs/A4_可视化实现说明.md)
-- [A4 用户手册](docs/A4_用户手册.md)
-- [A4 系统设计文档](docs/A4_系统设计文档.md)
-- [A4 自测与修复记录](docs/A4_自测与修复记录.md)
-- [数据说明](data/server/README.md)
-- [接口契约](docs/前端接口总契约.md)
-
-Word 版在 `docs/A4_*.docx`，并已打包进完整桌面包。
-
-## 上传到 GitHub
-
-本目录是**上传准备版**，已执行 `git init -b main` 并完成首个本地 commit；当前工作工程没有被移动。
-
-1. 在 GitHub 网页新建仓库（不要勾选自动生成 README/.gitignore）；
-2. 在本目录执行：
-
-```bat
-cd G4-navigation-github
-git remote add origin https://github.com/<你的用户名>/<仓库名>.git
-git push -u origin main
-```
-
-如果使用 SSH：
-
-```bat
-git remote add origin git@github.com:<你的用户名>/<仓库名>.git
-```
-
-3. 如果远程仓库已经有 README 等初始提交：
-
-```bat
-git pull --rebase origin main
-git push -u origin main
-```
-
-### 认证说明
-
-GitHub 不再接受账号密码作为 HTTPS 密码。二选一：
-
-- 使用 GitHub Desktop 登录后 push；
-- 使用 Personal Access Token（PAT，至少 `repo` 或 Contents 写权限）作为密码；
-- 使用 SSH key。
-
-### 注意
-
-- 不要提交 `data/server/*.sqlite`、`data/ch-cache/*.cache`、`desktop-release/`、`releases/`、`a2-runtime/`、`a3-runtime/`；
-- `.gitignore` 已排除这些路径；
-- 大文件放到 GitHub Releases，不要强行 `git add -f`；
-- 上传后到 Actions 页面确认 `CI` 绿色。
-
-## 已知限制
-
-- 仓库只含源码和小体积元数据；不配置数据时无法直接规划。
-- A2 原生数据集/结果表依赖 A2 runtime 缓存；缺失时页面回退显示。
-- 自定义交通事件暂不持久化；地图覆盖只对当前路线边有几何。
-- 完整功能以 v3.1.4 桌面包为准。
-
-## License
-
-MIT，见 `LICENSE`。
+> 路网数据来自 **OpenStreetMap**（ODbL 1.0，© OpenStreetMap contributors）。
+> 本项目自研代码与文档采用 MIT 许可，详见 [`LICENSE`](LICENSE)。
