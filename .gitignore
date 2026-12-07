@@ -1,97 +1,27 @@
-# ===== 环境配置与密钥（最容易误提交的一类）=====
-# 只允许提交不含秘密的样例文件 .env.example / .env.sample
-.env
-.env.*
-!.env.example
-!.env.sample
-!.env.template
-# 常见凭据文件
-*.pem
-*.key
-secrets.*
-credentials.*
-
-# ===== 本机备份目录（不要误当成成果提交）=====
-# 历史改写前的备份；建议放到仓库外，放在仓库内时至少别提交
-_git_backup/
-_backup*.bundle
-
-# ===== Python 自动生成的缓存，不该进版本库 =====
+# Python
 __pycache__/
 *.py[cod]
-*.egg-info/
-.pytest_cache/
-# pip 因权限问题遗留在工作目录的临时目录（正常不该出现，出现了也别提交）
-pip-build-tracker-*/
-pip-download-*/
-pip-unpack-*/
-
-# uv 的缓存与工具目录（重建仓库时安装 filter-repo 会用到，见重建清单 §3.5）
-_uvcache/
-_uvtools/
-_uvbin/
-_frtest/
-_frtest_repo/
-_tmp/
-# 改写历史前的备份（用 git bundle 生成；备份文件本身不该进版本库）
-_backup*.bundle
-
-# ===== 虚拟环境 =====
 .venv/
 venv/
 
-# ===== PyCharm / VS Code =====
-.idea/
+# Local data: use GitHub Releases or your own data directory
+data/server/*.sqlite
+data/server/*.db
+data/ch-cache/*.cache
+data/backup-*/
+backups/
+
+# Large runtimes and package outputs
+desktop-release/
+releases/
+a2-runtime/
+a3-runtime/
+build-artifacts/
+.a3-route-build/
+
+# Editor/OS
 .vscode/
-
-# ===== OSM/地理编码下载缓存（可重新下载，体积大，不进版本库）=====
-cache/
-
-# ===== 临时实验文件（学习笔记里让你动手写的，不必提交）=====
-tests/try_it.py
-_tmp_*.py
-_probe_*.py
-# Agent/手工调试用的一次性脚本；正式工具放 tools/ 并提交
-_check*.py
-_tree.py
-_lint.py
-
-# ===== 系统垃圾文件 =====
-.DS_Store
+.idea/
+*.log
 Thumbs.db
-desktop.ini
-
-# ===== 第三方参考代码（克隆下来的开源项目，不属于我们自己的代码）=====
-# 这些是学习参考资料，体积大、更新频繁，不进我们的版本库
-references/
-# Keep the project's own reference catalog while ignoring downloaded repositories.
-!docs/references/
-!docs/references/参考项目清单.md
-第三方代码/
-probe_*.py
-
-# ===== 外部审查/建议类文档：只留本机参考，不进仓库 =====
-# 这些是外部对项目规则的审查报告与讨论建议，不是项目自身的交付物，
-# 也不代表已经生效的规则（现行规则以 docs/operations/ 下正式文件为准）。
-docs/operations/*复核*.md
-docs/operations/*审查*.md
-docs/operations/*建议_*.md
-
-# ===== 教学脚本的产出目录（生成物，不进版本库）=====
-# docs/learning/osmnx_demo/route_demo.py 运行后会重新生成 output/ 下的三个文件：
-#   graph.graphml      与 data/campus_552.graphml 内容相同（同一份路网的副本）
-#   route_demo.html    folium 生成的地图页面（约 28 KB）
-#   route_summary.json 路线摘要
-# 三者都是产出，留下脚本与说明即可——跑一遍就有。
-# 脚本本身仍正常跟踪，只忽略它的产出目录。
-docs/learning/osmnx_demo/output/
-
-# OSRM native build output (kept at repository root to stay below Windows path limits)
-.osrm-build-vs2022/
-.valhalla-build-vs2022/
-
-# A3 local temporary workbench: received files, datasets and experiment artifacts stay untracked
-/A3_临时工作区/
-
-# Each collaborator's local-only drafts; shared work belongs in tracked project folders
-/个人工作区/
+.DS_Store

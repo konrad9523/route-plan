@@ -1,370 +1,502 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>路径规划引擎 · 搜索过程可视化</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
-  #app { display: flex; height: 100%; }
-
-  #map { flex: 1; background: #eef1f4; }
-  #side {
-    width: 320px; padding: 14px; overflow-y: auto;
-    background: #1e2430; color: #dfe5ee;
-    display: flex; flex-direction: column; gap: 12px;
-  }
-  #side h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
-  #side .hint { font-size: 12px; color: #93a0b4; margin: 0; }
-  .box { background: #28303f; border-radius: 6px; padding: 10px; }
-  .box h2 { font-size: 12px; margin: 0 0 8px; color: #9fb0c9; font-weight: 600;
-            text-transform: uppercase; letter-spacing: .5px; }
-  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-  .row:last-child { margin-bottom: 0; }
-  .row label { width: 52px; font-size: 12px; color: #9fb0c9; }
-  select, button {
-    background: #38445a; color: #e8eef7; border: 1px solid #4a5872;
-    border-radius: 4px; padding: 5px 8px; font: inherit; font-size: 13px;
-  }
-  select { flex: 1; }
-  button { cursor: pointer; }
-  button:hover { background: #46557080; }
-  button.primary { background: #2f6fd0; border-color: #2f6fd0; }
-  button.primary:hover { background: #3a7fe6; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-
-  #stats { font-size: 12px; }
-  #stats div { display: flex; justify-content: space-between; padding: 2px 0; }
-  #stats span:last-child { color: #fff; font-variant-numeric: tabular-nums; }
-
-  .legend { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
-  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%;
-              margin-right: 7px; vertical-align: -1px; }
-
-  #err { color: #ff9b9b; font-size: 12px; min-height: 18px; }
-  #scrub { width: 100%; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>G4 / 车辆导航实验室</title>
+  <link rel="stylesheet" href="assets/leaflet/leaflet.css">
+  <link rel="stylesheet" href="styles.css?v=98">
 </head>
 <body>
-<div id="app">
-  <div id="map"></div>
-
-  <div id="side">
-    <div>
-      <h1>路径规划引擎</h1>
-      <p class="hint">在地图上点两下选起点和终点</p>
-    </div>
-
-    <div class="box">
-      <h2>起终点</h2>
-      <div class="row"><label>起点</label><span id="srcLabel" class="hint">未选择</span></div>
-      <div class="row"><label>终点</label><span id="dstLabel" class="hint">未选择</span></div>
-      <div class="row">
-        <button id="btnClear" style="flex:1">清空</button>
-        <button id="btnRoute" class="primary" style="flex:1" disabled>开始</button>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark">G4</div>
+        <div>
+          <p class="eyebrow">WEB MAPPING STUDIO</p>
+          <h1>车辆导航实验室</h1>
+        </div>
       </div>
-    </div>
-
-    <div class="box">
-      <h2>算法设置</h2>
-      <div class="row">
-        <label>算法</label>
-        <select id="algorithm">
-          <option value="astar">A*</option>
-          <option value="dijkstra">Dijkstra</option>
-        </select>
+      <div class="topbar-tools">
+        <div class="topbar-meta">
+          <span class="live-dot"></span>
+          <span>车辆导航 · Leaflet 实时渲染</span>
+        </div>
       </div>
-      <div class="row">
-        <label>偏好</label>
-        <select id="preference">
-          <option value="fastest">最快</option>
-          <option value="shortest">最短</option>
-          <option value="avoid_tolls">避开收费</option>
-          <option value="no_highway">避开高速</option>
-        </select>
-      </div>
-      <div class="row">
-        <label style="width:auto"><input type="checkbox" id="traceOn" checked> 记录搜索过程</label>
-      </div>
-    </div>
+    </header>
 
-    <div class="box">
-      <h2>动画</h2>
-      <div class="row">
-        <button id="btnPlay" style="flex:1">▶ 播放</button>
-        <button id="btnReset" style="flex:1">⟲ 重置</button>
-      </div>
-      <div class="row"><input type="range" id="scrub" min="0" max="0" value="0"></div>
-      <div class="row">
-        <label>速度</label>
-        <select id="speed">
-          <option value="120">慢</option>
-          <option value="40" selected>正常</option>
-          <option value="12">快</option>
-          <option value="3">极快</option>
-        </select>
-        <span id="stepLabel" class="hint" style="width:auto">0 / 0</span>
-      </div>
-    </div>
+    <section class="workspace">
+      <nav class="mode-rail" aria-label="功能板块">
+        <button class="mode-rail-btn is-active" type="button" data-mode="plan" aria-pressed="true" title="单次路径规划">
+          <span class="mode-rail-icon" aria-hidden="true">↗</span>
+          <span class="mode-rail-label">单次</span>
+        </button>
+        <button class="mode-rail-btn" type="button" data-mode="alternatives" aria-pressed="false" title="备选路径">
+          <span class="mode-rail-icon" aria-hidden="true">≋</span>
+          <span class="mode-rail-label">备选</span>
+        </button>
+        <button class="mode-rail-btn" type="button" data-mode="algorithms" aria-pressed="false" title="算法成果">
+          <span class="mode-rail-icon" aria-hidden="true">▦</span>
+          <span class="mode-rail-label">算法</span>
+        </button>
+      </nav>
+      <button id="analysisOpenBtn" type="button" hidden></button>
+      <section class="analysis-panel" id="analysisPanel" hidden aria-label="算法性能">
+        <header class="analysis-header">
+          <nav class="analysis-tabs" aria-label="算法成果板块">
+            <button class="analysis-tab is-active" type="button" data-analysis-tab="a2">A2 基础版横向对比</button>
+            <button class="analysis-tab" type="button" data-analysis-tab="a3">A3 性能对比</button>
+          </nav>
+          <div class="analysis-header-actions">
+            <span class="analysis-mode-badge">A2 接口 · A3 接口</span>
+            <button class="panel-close" id="analysisCloseBtn" type="button" aria-label="关闭算法成果">×</button>
+          </div>
+        </header>
+        <section class="analysis-board" data-analysis-board="a2">
+          <div class="analysis-result-panel">
+            <div class="analysis-card-grid" id="a2Cards"></div>
+          </div>
+          <div class="analysis-chart-grid">
+            <article class="analysis-chart"><h3>查询耗时 p50</h3><div id="a2QueryChart" class="analysis-bars"></div></article>
+            <article class="analysis-chart"><h3>平均扩展节点</h3><div id="a2ExpandedChart" class="analysis-bars"></div></article>
+            <article class="analysis-chart"><h3>算法预处理成本</h3><div id="a2PreprocessChart" class="analysis-bars"></div></article>
+          </div>
+          <div class="analysis-lower-grid">
+            <div class="analysis-settings-column">
+              <div class="a2-test-settings" aria-label="A2 性能测试参数">
+                <div class="a2-test-settings-title"><strong>A2 测试参数</strong></div>
+                <div class="a2-test-fields">
+                  <div class="analysis-dataset-control">
+                    <label class="analysis-dataset-field">数据集<select id="a2Dataset" aria-label="A2 性能数据集"></select></label>
+                    <button class="button button-secondary" id="a2RefreshBtn" type="button">刷新数据</button>
+                  </div>
+                  <fieldset class="a2-algorithms">
+                    <legend>算法</legend>
+                    <label><input type="checkbox" name="a2Algorithm" value="dijkstra" checked> Dijkstra</label>
+                    <label><input type="checkbox" name="a2Algorithm" value="astar" checked> A*</label>
+                    <label><input type="checkbox" name="a2Algorithm" value="bidirectional_astar" checked> 双向 A*</label>
+                    <label><input type="checkbox" name="a2Algorithm" value="ch" checked> CH</label>
+                  </fieldset>
+                  <label>查询数<input id="a2QueryCount" type="number" min="3" max="10000" step="1" value="300"></label>
+                  <label>重复次数<input id="a2Repeat" type="number" min="1" max="20" step="1" value="3"></label>
+                  <label>随机种子<input id="a2Seed" type="number" min="0" max="2147483647" value="20261102"></label>
+                </div>
+                <div class="a2-test-actions">
+                  <button class="button button-primary" id="a2RunBtn" type="button">开始 A2 测试</button>
+                  <button class="button button-secondary" id="a2TableBtn" type="button">结果表</button>
+                </div>
+                <div class="a2-table-output" id="a2TableOutput" hidden></div>
+              </div>
+            </div>
+            <div class="analysis-history-column">
+              <section class="analysis-history" aria-label="A2 历史查询记录">
+                <h3>历史查询记录</h3>
+                <div id="a2HistoryList" class="analysis-history-list"><p class="analysis-history-empty">完成测试后显示记录</p></div>
+              </section>
+              <details class="a2-run-trace" id="a2RunTraceDetails">
+                <summary>本次运行信息</summary>
+                <div id="a2RunTrace">尚未提交 A2 测试</div>
+              </details>
+            </div>
+          </div>
+        </section>
 
-    <div class="box">
-      <h2>结果</h2>
-      <div id="stats"><div class="hint">还没有规划路线</div></div>
-    </div>
+        <section class="analysis-board" data-analysis-board="a3" hidden>
+          <div class="analysis-result-panel">
+            <div class="analysis-card-grid" id="a3Cards"></div>
+          </div>
+          <div class="analysis-chart-grid">
+            <article class="analysis-chart"><h3>优化前后查询耗时</h3><div id="a3QueryChart" class="analysis-bars"></div></article>
+            <article class="analysis-chart"><h3>优化前后扩展节点</h3><div id="a3ExpandedChart" class="analysis-bars"></div></article>
+            <article class="analysis-chart"><h3>预处理成本</h3><div id="a3PreprocessChart" class="analysis-bars"></div></article>
+          </div>
+          <div class="analysis-lower-grid">
+            <div class="analysis-settings-column">
+              <div class="a3-test-settings" aria-label="A3 性能测试参数">
+                <div class="a3-test-settings-title"><strong>A3 测试参数</strong></div>
+                <div class="a3-test-fields">
+                  <div class="analysis-dataset-control">
+                    <label class="analysis-dataset-field">数据集<select id="a3Dataset" aria-label="A3 性能数据集"></select></label>
+                    <button class="button button-secondary" id="a3RefreshBtn" type="button">刷新数据</button>
+                  </div>
+                  <fieldset class="a3-algorithms">
+                    <legend>算法</legend>
+                    <label><input type="checkbox" name="a3Algorithm" value="dijkstra" checked> Dijkstra</label>
+                    <label><input type="checkbox" name="a3Algorithm" value="astar" checked> A*</label>
+                    <label><input type="checkbox" name="a3Algorithm" value="bidirectional_astar" checked> 双向 A*</label>
+                    <label><input type="checkbox" name="a3Algorithm" value="bidirectional_dijkstra" checked> bi-Dijkstra</label>
+                    <label><input type="checkbox" name="a3Algorithm" value="ch" checked> CH</label>
+                  </fieldset>
+                  <label>查询数<input id="a3QueryCount" type="number" min="1" max="100" step="1" value="30"></label>
+                  <label>重复轮数<input id="a3Rounds" type="number" min="1" max="5" step="1" value="3"></label>
+                  <label>随机种子<input id="a3Seed" type="number" min="0" max="9007199254740991" placeholder="自动生成"></label>
+                </div>
+                <div class="a3-test-actions"><button class="button button-primary" id="a3RunBtn" type="button">开始 A3 测试</button></div>
+              </div>
+            </div>
+            <div class="analysis-history-column">
+              <section class="analysis-history" aria-label="A3 历史查询记录">
+                <h3>历史查询记录</h3>
+                <div id="a3HistoryList" class="analysis-history-list"><p class="analysis-history-empty">完成测试后显示记录</p></div>
+              </section>
+              <details class="a3-run-trace" id="a3RunTraceDetails">
+                <summary>本次运行信息</summary>
+                <div id="a3RunTrace">尚未提交 A3 测试</div>
+              </details>
+            </div>
+          </div>
+        </section>
 
-    <div class="box">
-      <h2>图例</h2>
-      <div class="legend">
-        <div><i style="background:#5a6b85"></i>已访问节点</div>
-        <div><i style="background:#ff9d3d"></i>边界节点（待扩展）</div>
-        <div><i style="background:#37d67a"></i>最终路径</div>
-      </div>
-    </div>
+      </section>
 
-    <div id="err"></div>
-  </div>
-</div>
+      <aside class="control-panel" aria-label="路径规划控制面板">
+        <button class="panel-close mode-panel-close" id="modePanelCloseBtn" type="button" aria-label="收起功能板块">×</button>
+        <div class="sidebar-page is-active" id="navPanel" data-page-panel="navigation" data-stage-page="plan">
+        <header class="stage-head">
+          <span class="stage-number">1</span>
+          <div class="stage-head-copy"><strong>单次路径规划</strong><small>起终点 · 算法 · 偏好</small></div>
+        </header>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-// ── 状态 ────────────────────────────────────────────────────────────────
-const state = {
-  nodeIds: [], nodeIndex: new Map(),   // OSM 节点 ID -> 位置下标
-  markers: [],                          // 每个路口一个 CircleMarker（复用，不重建）
-  src: null, dst: null,
-  result: null, trace: null,
-  step: 0, total: 0, playing: false, timer: null,
-  pathLayer: null, frontierSet: new Set(),
-};
+        <div class="field-grid route-endpoints">
+          <label class="field">
+            <span>起点</span>
+            <input id="startNode" value="" placeholder="请输入起点" aria-label="起点" readonly>
+          </label>
+          <label class="field">
+            <span>终点</span>
+            <input id="endNode" value="" placeholder="请输入终点" aria-label="终点" readonly>
+          </label>
+        </div>
+        <div class="nav-stop-summary" id="navStopSummary">请在地图上依次点击起点和终点，位置会自动吸附到最近的道路节点。</div>
 
-const COLORS = { base: "#5a6b85", visited: "#38455c", frontier: "#ff9d3d", path: "#37d67a" };
+        <div class="control-actions control-actions-priority">
+          <button class="button button-primary" id="planBtn"><span class="button-icon">↗</span>开始规划</button>
+          <div class="action-row">
+            <button class="button button-quiet" id="trafficBtn" type="button"><span class="button-icon">≋</span>模拟拥堵</button>
+          </div>
+        </div>
+        <p class="stage-tip">规划完成后，地图起点的气泡可直接启动车辆模拟行驶。</p>
 
-// ── 地图 ────────────────────────────────────────────────────────────────
-// preferCanvas：552 个路口用 SVG 会卡，Canvas 渲染器明显更快
-const map = L.map("map", { preferCanvas: true, zoomControl: true });
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: "&copy; OpenStreetMap contributors",
-}).addTo(map);
+        <div class="region-row">
+          <label class="field">
+            <span>真实区域底图</span>
+            <input id="regionQuery" value="广东省" placeholder="输入城市或区域名称" aria-label="真实区域底图">
+          </label>
+          <button class="button button-region" id="regionBtn" type="button"><span class="button-icon">⌖</span>加载区域</button>
+        </div>
+        <label class="field field-wide">
+          <span>底图样式</span>
+          <select id="basemapSelect" aria-label="底图样式">
+            <option value="osmde">OpenStreetMap 真实街道</option>
+            <option value="hot">OpenStreetMap 人文</option>
+            <option value="esri">Esri 真实街道</option>
+            <option value="osm">OpenStreetMap 标准</option>
+            <option value="baidu">百度地图（实验图层）</option>
+          </select>
+        </label>
+        <div class="quick-display-row">
+          <label class="toggle-row"><input type="checkbox" id="networkContrast" checked><span class="toggle-ui"></span><span>底图压暗</span></label>
+          <label class="toggle-row"><input type="checkbox" id="searchAnimation"><span class="toggle-ui"></span><span>搜索动画</span></label>
+        </div>
+        <div class="field-grid route-options">
+          <label class="field">
+            <span>搜索算法</span>
+            <div class="algorithm-control-row">
+              <select id="algorithm">
+                <option>A*</option>
+                <option>Dijkstra</option>
+                <option>双向 A*</option>
+                <option>CH</option>
+              </select>
+              <button class="button button-quiet algorithm-replay-button" id="contractionBtn" type="button" hidden title="查看 CH 预处理回放" aria-label="查看 CH 预处理回放"><span class="button-icon">⌁</span>查看预处理</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>路线目标</span>
+            <select id="routeMode">
+              <option>最快</option>
+              <option>最短</option>
+              <option>省能耗</option>
+              <option>少红绿灯</option>
+              <option>风景</option>
+            </select>
+          </label>
+        </div>
 
-function el(id) { return document.getElementById(id); }
-function fail(msg) { el("err").textContent = msg || ""; }
-function fmt(v, unit, digits = 1) {
-  return (v === null || v === undefined) ? "—" : v.toFixed(digits) + " " + unit;
-}
+        <details class="advanced-tools" open>
+          <summary>偏好与演示设置</summary>
+          <div class="advanced-tools-body">
+            <div class="advanced-section">
+              <div class="advanced-section-title">路线偏好</div>
+              <div class="toggle-list">
+                <label class="toggle-row"><input type="checkbox" id="avoidHighway"><span class="toggle-ui"></span><span>禁止高速</span></label>
+                <label class="toggle-row"><input type="checkbox" id="avoidToll"><span class="toggle-ui"></span><span>避开收费</span></label>
+                <label class="toggle-row"><input type="checkbox" id="avoidTraffic"><span class="toggle-ui"></span><span>额外惩罚拥堵</span></label>
+                <label class="toggle-row"><input type="checkbox" id="hardAvoidTraffic"><span class="toggle-ui"></span><span>硬避拥堵</span></label>
+                <label class="toggle-row"><input type="checkbox" id="preferCharging"><span class="toggle-ui"></span><span>偏好充电</span></label>
+                <label class="toggle-row"><input type="checkbox" id="preferScenic"><span class="toggle-ui"></span><span>偏好风景</span></label>
+                <label class="toggle-row"><input type="checkbox" id="requireCharging"><span class="toggle-ui"></span><span>必须充电</span></label>
+                <label class="toggle-row"><input type="checkbox" id="useObservedSpeed"><span class="toggle-ui"></span><span>使用观测速度</span></label>
+              </div>
+              <div class="preference-range-row">
+                <label class="field"><span>续航 km</span><input id="vehicleRange" type="number" min="50" max="1000" step="10" placeholder="不限制"></label>
+                <label class="field"><span>预留 km</span><input id="reserveRange" type="number" min="0" max="500" step="5" value="0"></label>
+              </div>
+            </div>
+            <div class="advanced-section live-traffic-tools" aria-label="实时交通实验">
+              <div class="advanced-section-title">实时交通实验</div>
+              <div class="traffic-experiment-grid">
+                <label class="field"><span>拥堵等级</span><select id="trafficLevel" aria-label="拥堵等级"><option value="off">关闭</option><option value="light">轻度</option><option value="moderate" selected>中度</option><option value="severe">重度</option></select></label>
+                <label class="field"><span>随机种子</span><input id="trafficSeed" type="number" min="0" max="2147483647" step="1" value="20261201" aria-label="交通场景随机种子"></label>
+                <label class="field"><span>场景步长</span><input id="trafficTimeStep" type="number" min="0" max="1000" step="1" value="0" aria-label="交通场景步长"></label>
+              </div>
+              <div class="traffic-experiment-actions">
+                <button class="button button-quiet" id="trafficScenarioBtn" type="button">加载交通图层</button>
+                <button class="button button-quiet" id="clearTrafficBtn" type="button" disabled>清除拥堵</button>
+              </div>
+              <div class="traffic-experiment-actions">
+                <button class="button button-quiet" id="offRouteBtn" type="button" disabled>模拟偏航</button>
+                <button class="button button-quiet" id="batteryRerouteBtn" type="button" disabled>低电量重规划</button>
+                <button class="button button-quiet" id="trafficRerouteBtn" type="button" disabled>拥堵重规划</button>
+                <button class="button button-quiet" id="closedRerouteBtn" type="button" disabled>封路重规划</button>
+                <button class="button button-quiet" id="manualRerouteBtn" type="button" disabled>手动重规划</button>
+                <button class="button button-quiet" id="clearClosureBtn" type="button" disabled>清除封路</button>
+              </div>
+              <p class="traffic-experiment-status" id="trafficExperimentStatus">点击拥堵边可封路；点“路线”会按当前拥堵/封路状态规划。</p>
+              <div class="traffic-summary" id="trafficSummary">交通场景未加载</div>
+            </div>
+            <div class="advanced-section custom-traffic-tools" aria-label="手动交通事件">
+              <div class="advanced-section-title">手动交通事件</div>
+              <div class="custom-event-grid">
+                <label class="field"><span>事件类型</span><select id="customEventType" aria-label="交通事件类型">
+                  <option value="congestion">拥堵</option>
+                  <option value="severe">严重拥堵</option>
+                  <option value="accident">事故</option>
+                  <option value="construction">施工</option>
+                  <option value="closure">封路</option>
+                </select></label>
+                <label class="field"><span>当前路线路段</span><select id="customEventEdge" aria-label="从当前路线选择路段"><option value="">手动填写边 ID</option></select></label>
+                <label class="field"><span>边 ID</span><input id="customEventEdgeId" type="number" min="1" step="1" placeholder="edge_order" aria-label="交通事件边 ID"></label>
+                <label class="field"><span>时间倍率</span><input id="customEventFactor" type="number" min="1" max="10" step="0.1" value="2.0" aria-label="拥堵时间倍率"></label>
+                <label class="field"><span>速度 km/h</span><input id="customEventSpeed" type="number" min="0" max="130" step="1" placeholder="不覆盖" aria-label="覆盖速度"></label>
+                <label class="field"><span>日期类型</span><select id="customEventDayType" aria-label="事件日期类型"><option value="">全部</option><option value="weekday">工作日</option><option value="weekend">周末</option></select></label>
+                <label class="field"><span>时段</span><select id="customEventSlot" aria-label="事件时段"><option value="">全部</option><option value="morning">早高峰</option><option value="noon">午间</option><option value="evening">晚高峰</option><option value="evening_late">夜间</option></select></label>
+              </div>
+              <label class="toggle-row"><input type="checkbox" id="customEventClosed"><span class="toggle-ui"></span><span>该边封路</span></label>
+              <div class="traffic-experiment-actions">
+                <button class="button button-quiet" id="addCustomEventBtn" type="button">添加事件</button>
+                <button class="button button-quiet" id="clearCustomEventsBtn" type="button" disabled>清空自定义事件</button>
+              </div>
+              <div class="custom-event-list" id="customEventList"></div>
+            </div>
+            <div class="advanced-section vehicle-parameter-tools" aria-label="能耗车辆参数">
+              <div class="advanced-section-title">能耗车辆参数</div>
+              <div class="vehicle-parameter-grid">
+                <label class="field"><span>质量 kg</span><input id="vehicleMass" type="number" min="500" max="5000" step="10" value="1800"></label>
+                <label class="field"><span>风阻面积 m²</span><input id="vehicleDragArea" type="number" min="0.2" max="2" step="0.01" value="0.65"></label>
+                <label class="field"><span>滚阻系数</span><input id="vehicleRollingResistance" type="number" min="0.005" max="0.03" step="0.001" value="0.010"></label>
+                <label class="field"><span>传动效率</span><input id="vehicleDrivetrain" type="number" min="0.5" max="1" step="0.01" value="0.90"></label>
+                <label class="field"><span>回收效率</span><input id="vehicleRegen" type="number" min="0" max="0.9" step="0.01" value="0.50"></label>
+                <label class="field"><span>辅助功率 W</span><input id="vehicleAuxPower" type="number" min="0" max="3000" step="10" value="300"></label>
+                <label class="field"><span>电池容量 kWh</span><input id="vehicleBattery" type="number" min="10" max="200" step="1" value="60"></label>
+              </div>
+              <p class="vehicle-parameter-note">仅用于新多路径、能耗路线和动态重规划；不改变原有“路线”按钮。</p>
+            </div>
+            <label class="skin-picker">
+              <span>配色</span>
+              <select id="skinSelect" aria-label="选择配色">
+                <option value="rose">茶玫乌木</option>
+                <option value="sage">浮光秋金</option>
+                <option value="lavender">海盐葡萄</option>
+                <option value="coast">美式复古</option>
+              </select>
+            </label>
+            <p>路线偏好和配色设置不会影响搜索动画，可按需展开。</p>
+          </div>
+        </details>
+        </div>
 
-// ── 初始化 ──────────────────────────────────────────────────────────────
-async function init() {
-  try {
-    const metaRes = await fetch("/api/meta");
-    if (!metaRes.ok) throw new Error("读取路网信息失败");
-    const meta = await metaRes.json();
+        <div class="sidebar-page" id="altPanel" data-page-panel="alternatives" data-stage-page="alternatives" hidden>
+          <header class="stage-head">
+            <span class="stage-number">2</span>
+            <div class="stage-head-copy"><strong>备选路径</strong><small>多路径 + 外部路线</small></div>
+          </header>
+          <p class="stage-tip">沿用第 1 板块的起终点；先在地图上选点，再生成备选路线。</p>
+          <div class="stage-endpoints" id="altEndpoints">起点 — · 终点 —</div>
+          <div class="control-actions control-actions-priority">
+            <button class="button button-primary" id="multiRouteBtn" type="button"><span class="button-icon">≋</span>生成备选路线</button>
+          </div>
+          <label class="toggle-row stage-toggle"><input type="checkbox" id="callExternalRoutes"><span class="toggle-ui"></span><span>同时查询 OSRM / Valhalla 外部路线</span></label>
 
-    const nodeRes = await fetch("/api/nodes");
-    const nodes = await nodeRes.json();
-    state.nodeIds = nodes.ids;
-    nodes.ids.forEach((id, i) => state.nodeIndex.set(id, i));
+          <section class="route-recommendation" id="routeRecommendation" hidden>
+            <div class="recommendation-head"><span>综合推荐</span><strong id="recommendedRouteName">—</strong></div>
+            <p id="recommendedRouteReason"></p>
+          </section>
 
-    const b = meta.bbox;
-    map.fitBounds([[b.min_lat, b.min_lon], [b.max_lat, b.max_lon]], { padding: [20, 20] });
+          <div class="route-compare" id="routeCompareWrap" hidden>
+            <table class="route-compare-table">
+              <thead><tr><th>路线</th><th>距离</th><th>耗时</th><th>红绿灯</th><th>能耗</th></tr></thead>
+              <tbody id="routeCompareBody"></tbody>
+            </table>
+          </div>
 
-    // 预建所有路口的圆点，之后只改样式、不重建——这是动画流畅的关键
-    for (let i = 0; i < nodes.ids.length; i++) {
-      const m = L.circleMarker([nodes.lats[i], nodes.lons[i]], {
-        radius: 3, color: "transparent", weight: 0,
-        fillColor: COLORS.base, fillOpacity: 0.55,
-      }).addTo(map);
-      m.on("click", () => onPickNode(nodes.ids[i]));
-      state.markers.push(m);
-    }
-    el("err").textContent = "";
-  } catch (e) {
-    fail("初始化失败：" + e.message);
-  }
-}
+          <section class="multi-route-section" id="multiRouteSection" hidden>
+            <span id="multiRouteStatus" hidden></span>
+            <div class="multi-route-list" id="multiRouteList"></div>
+            <div class="multi-route-legend" id="multiRouteLegend" hidden>
+              <span class="multi-route-legend-item"><i class="multi-route-legend-line"></i>虚线：与参考不同的路段</span>
+              <span id="multiRouteReference">参考：最快</span>
+              <span class="multi-route-deltas" id="multiRouteDeltas"></span>
+            </div>
+            <p class="multi-route-hint" id="multiRouteHint">选择起终点后，点击“生成备选路线”调用多路径接口。</p>
+            <div class="preference-report" id="preferenceReport" hidden></div>
+          </section>
 
-// ── 选点 ────────────────────────────────────────────────────────────────
-function onPickNode(id) {
-  if (state.src === null || (state.src !== null && state.dst !== null)) {
-    state.src = id; state.dst = null;
-  } else {
-    state.dst = id;
-  }
-  updatePickUI();
-}
+          <section class="external-route-section" id="externalRouteSection" hidden>
+            <div class="section-line"><span>外部路线结果</span><span id="externalRouteStatus">未调用</span></div>
+            <div class="external-route-summary" id="externalRouteSummary"></div>
+          </section>
+        </div>
 
-function updatePickUI() {
-  el("srcLabel").textContent = state.src ?? "未选择";
-  el("dstLabel").textContent = state.dst ?? "未选择";
-  el("btnRoute").disabled = !(state.src !== null && state.dst !== null);
-  // 用路径色标出选中的起终点
-  state.markers.forEach((m, i) => {
-    const id = state.nodeIds[i];
-    if (id === state.src || id === state.dst) {
-      m.setStyle({ fillColor: COLORS.path, fillOpacity: 1, radius: 6 });
-    }
-  });
-}
+      </aside>
 
-// ── 规划 ────────────────────────────────────────────────────────────────
-async function plan() {
-  if (state.src === null || state.dst === null) return;
-  stopPlayback();
-  fail("");
-  el("btnRoute").disabled = true;
-  el("btnRoute").textContent = "计算中…";
+      <section class="map-stage">
+        <div id="map" aria-label="路径规划地图"></div>
+        <div class="drive-statusbar" id="driveStatusbar" hidden>
+          <span class="drive-status-kicker">模拟行驶</span>
+          <strong class="drive-status-strategy" id="driveStatusStrategy">—</strong>
+          <div class="drive-status-progress-wrap">
+            <div class="drive-status-progress-meta">
+              <span id="driveRemaining">—</span>
+              <strong id="progressValue">0%</strong>
+            </div>
+            <div class="drive-status-progress" aria-label="行驶进度"><span id="routeProgress"></span></div>
+          </div>
+          <button class="drive-status-pause" id="drivePauseBtn" type="button">暂停</button>
+          <label class="drive-status-speed">速度
+            <select id="driveSpeed" aria-label="行驶速度">
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+        </div>
+        <div class="multi-route-map-legend" id="multiRouteMapLegend" hidden></div>
+        <div class="traffic-map-legend" id="trafficMapLegend" hidden>
+          <span><i class="traffic-legend-line is-congested"></i>拥堵 · 可通行</span>
+          <span><i class="traffic-legend-line is-closed"></i>封路 · 禁行</span>
+        </div>
+        <div class="ch-map-replay-bar" id="chMapReplayBar" hidden aria-live="polite">
+          <div class="ch-map-replay-head">
+            <strong>CH 预处理回放</strong>
+            <button class="ch-map-replay-close" id="chReplayClose" type="button" aria-label="关闭 CH 预处理回放">×</button>
+          </div>
+          <p class="ch-replay-info" id="chReplayInfo">等待 CH 事件</p>
+          <div class="analysis-progress"><span id="chReplayProgress"></span></div>
+          <p class="ch-replay-note" id="chReplayTotalNote">主地图：蓝色为待播放节点，绿色为已收缩节点，红色为当前节点；黄色为新增捷径边。</p>
+          <div class="ch-map-replay-controls">
+            <button class="button button-primary" id="chReplayPlay" type="button">播放</button>
+            <button class="button button-secondary" id="chReplayPause" type="button">暂停</button>
+            <button class="button button-secondary" id="chReplayStep" type="button">单步</button>
+            <button class="button button-secondary" id="chReplayReset" type="button">重置</button>
+          </div>
+        </div>
+        <div class="map-overlay map-overlay-top">
+          <div class="map-search-stack">
+            <div class="map-search" role="search">
+              <span class="map-search-icon" aria-hidden="true">⌕</span>
+              <input id="mapSearchInput" type="search" placeholder="搜索城市、区域或道路" aria-label="搜索城市、区域或道路" autocomplete="off">
+              <button type="button" id="mapSearchBtn" aria-label="搜索地图区域">搜索</button>
+            </div>
+            <div class="route-history-anchor" id="routeHistoryAnchor" hidden>
+              <details class="route-history" id="routeHistoryDetails">
+                <summary aria-label="展开历史搜索记录">
+                  <span class="route-history-label">历史搜索</span>
+                  <span class="route-history-count" id="routeHistoryCount">0</span>
+                </summary>
+                <div class="route-history-list" id="routeHistoryList"></div>
+              </details>
+            </div>
+          </div>
+          <div class="map-top-actions">
+            <div class="map-chip"><span class="chip-pulse"></span><span id="mapStatus">Leaflet 加载中…</span></div>
+            <button class="icon-button" id="fitBtn" title="查看完整路线" aria-label="查看完整路线">⌖</button>
+          </div>
+        </div>
+        <div class="map-overlay map-overlay-bottom">
+          <div class="map-hint"><span class="hint-key">地图操作</span><span>拖移 · 滚轮缩放 · 点击选点 · 拖动标记</span></div>
+          <div class="scale-note" id="mapAreaLabel">真实区域底图 / 广东省</div>
+        </div>
+      </section>
 
-  try {
-    const res = await fetch("/api/route", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        source: state.src, target: state.dst,
-        algorithm: el("algorithm").value,
-        preference: el("preference").value,
-        trace: el("traceOn").checked,
-        max_steps: 600,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "规划失败");
+      <aside class="route-dock" id="routeDock" aria-label="路线摘要" hidden>
+        <div class="dock-resize-handle" id="dockResizeHandle" role="separator" aria-label="拖动调整路线摘要高度" title="上下拖动调整高度，双击恢复默认"><span></span></div>
+        <header class="dock-head">
+          <div class="dock-title"><span>路线摘要</span><small>已选路线 · 下滑查看更多 · 上拉展开</small></div>
+          <span class="dock-spacer"></span>
+          <div class="dock-actions" id="dockActions" hidden>
+            <button class="dock-action" id="shareRouteBtn" type="button">分享</button>
+            <button class="dock-action" id="exportGpxBtn" type="button">GPX</button>
+            <button class="dock-action" id="exportGeoJsonBtn" type="button">GeoJSON</button>
+          </div>
+          <span class="status-badge" id="resultBadge">待规划</span>
+          <button class="panel-close" id="insightCloseBtn" type="button" aria-label="收起路线摘要">×</button>
+        </header>
 
-    state.result = data;
-    state.trace = data.trace || null;
-    renderStats();
-    drawFullPath();
+        <section class="dock-page" data-dock-page="summary">
+          <div class="summary-grid">
+            <div class="metrics-grid">
+              <div class="metric"><span>路线距离</span><strong id="distanceMetric">—</strong><small>km</small></div>
+              <div class="metric"><span>预估用时</span><strong id="estimatedTimeMetric">—</strong><small>min</small></div>
+              <div class="metric"><span>搜索扩展</span><strong id="expandedMetric">—</strong><small>nodes</small></div>
+              <div class="metric"><span>搜索耗时</span><strong id="queryMetric">—</strong><small>ms</small></div>
+            </div>
+            <section class="energy-summary" id="energySummary" hidden aria-label="能耗与续航">
+              <div class="section-line"><span>能耗与续航</span><span id="energyModelLabel">—</span></div>
+              <div class="energy-grid">
+                <div class="energy-item"><span>总能耗</span><strong id="energyTotal">—</strong><small>kWh</small></div>
+                <div class="energy-item"><span>百公里能耗</span><strong id="energyPer100">—</strong><small>kWh/100km</small></div>
+                <div class="energy-item"><span>地形附加</span><strong id="energyTerrain">—</strong><small>kWh</small></div>
+                <div class="energy-item"><span>无地形基准</span><strong id="energyFlat">—</strong><small>kWh</small></div>
+                <div class="energy-item"><span>电池占比</span><strong id="energyBattery">—</strong><small>%</small></div>
+                <div class="energy-item"><span>估算续航</span><strong id="energyRange">—</strong><small>km</small></div>
+              </div>
+              <p class="energy-hint" id="energyHint"></p>
+            </section>
+            <div class="route-card">
+              <div class="route-card-head"><span>当前策略</span><strong id="strategyLabel">A* · 最快</strong></div>
+              <div class="route-card-foot"><span id="routeHint">等待一次规划</span></div>
+            </div>
+            <div class="insight-section">
+              <div class="section-line"><span>途经路段</span><span id="segmentCount">0 段</span></div>
+              <ol class="segment-list" id="segmentList"></ol>
+            </div>
+          </div>
 
-    if (state.trace) {
-      state.total = state.trace.pop_order.length;
-      el("scrub").max = state.total;
-      setStep(0);
-      el("btnPlay").disabled = false;
-      el("btnReset").disabled = false;
-    } else {
-      state.total = 0;
-      el("scrub").max = 0;
-      setStep(0);
-      el("btnPlay").disabled = true;
-      el("btnReset").disabled = true;
-    }
-  } catch (e) {
-    fail("规划失败：" + e.message);
-  } finally {
-    el("btnRoute").disabled = false;
-    el("btnRoute").textContent = "开始";
-  }
-}
+          <section class="reroute-section" id="rerouteSection" hidden>
+            <div class="section-line"><span>动态重规划结果</span><span id="rerouteStatus">未调用</span></div>
+            <div class="reroute-summary" id="rerouteSummary"></div>
+          </section>
 
-// ── 结果面板 ────────────────────────────────────────────────────────────
-function renderStats() {
-  const r = state.result;
-  const s = r.stats;
-  el("stats").innerHTML = `
-    <div><span>距离</span><span>${fmt(r.distance_m, "m")}</span></div>
-    <div><span>预计时间</span><span>${fmt(r.duration_s, "s")}</span></div>
-    <div><span>路段数</span><span>${r.edge_ids.length}</span></div>
-    <div><span>算法</span><span>${r.algorithm}</span></div>
-    <div><span>扩展节点</span><span>${s.expanded_states}</span></div>
-    <div><span>队列操作</span><span>${s.queue_pushes}</span></div>
-    <div><span>计算耗时</span><span>${s.planning_ms.toFixed(2)} ms</span></div>
-    ${state.trace ? `<div><span>动画步数</span><span>${state.total}${state.trace.stats.downsampled ? "（已降采样）" : ""}</span></div>` : ""}
-  `;
-}
+          <section class="comparison-section" id="comparisonSection" hidden>
+            <div class="section-line"><span>同一路线搜索对比</span><span id="comparisonCount">0 次</span></div>
+            <div class="comparison-list" id="comparisonList"></div>
+            <p class="comparison-hint" id="comparisonHint">再次规划同一起终点，可对比不同算法的搜索表现。</p>
+          </section>
+        </section>
+      </aside>
 
-function drawFullPath() {
-  if (state.pathLayer) { map.removeLayer(state.pathLayer); state.pathLayer = null; }
-  const coords = state.result.geometry.map(p => [p[1], p[0]]);
-  state.pathLayer = L.polyline(coords, { color: COLORS.path, weight: 5, opacity: 0.9 }).addTo(map);
-}
+    </section>
+  </main>
 
-// ── 动画 ────────────────────────────────────────────────────────────────
-// 关键：不重建 marker，只改样式。同时只更新"发生变化"的那些。
-function setStep(step) {
-  state.step = step;
-  el("scrub").value = step;
-  el("stepLabel").textContent = `${step} / ${state.total}`;
-
-  if (!state.trace) return;
-  const tr = state.trace;
-  const visited = new Set(tr.pop_order.slice(0, step));
-
-  // 重建当前边界
-  const frontier = new Set();
-  for (let j = 0; j < tr.discovered_order.length; j++) {
-    if (tr.discovered_after_steps[j] <= step) {
-      const n = tr.discovered_order[j];
-      if (!visited.has(n)) frontier.add(n);
-    }
-  }
-
-  // 只更新状态变化的节点
-  const changed = new Set([...frontier, ...state.frontierSet]);
-  for (const id of changed) {
-    const i = state.nodeIndex.get(id);
-    if (i === undefined) continue;
-    const m = state.markers[i];
-    if (state.nodeIds[i] === state.src || state.nodeIds[i] === state.dst) continue;
-    if (frontier.has(id)) m.setStyle({ fillColor: COLORS.frontier, fillOpacity: 1, radius: 5 });
-    else m.setStyle({ fillColor: COLORS.visited, fillOpacity: 0.85, radius: 3 });
-  }
-  state.frontierSet = frontier;
-
-  // 路径在到达终点后才显示
-  if (state.pathLayer) {
-    const show = tr.stats.goal_step !== null && step >= tr.stats.goal_step;
-    state.pathLayer.setStyle({ opacity: show ? 0.9 : 0 });
-  }
-}
-
-function startPlayback() {
-  if (!state.total) return;
-  if (state.step >= state.total) setStep(0);
-  state.playing = true;
-  el("btnPlay").textContent = "⏸ 暂停";
-  const delay = parseInt(el("speed").value, 10);
-
-  const tick = () => {
-    if (!state.playing) return;
-    setStep(Math.min(state.total, state.step + 1));
-    if (state.step >= state.total) { stopPlayback(); return; }
-    state.timer = setTimeout(tick, delay);
-  };
-  state.timer = setTimeout(tick, delay);
-}
-
-function stopPlayback() {
-  state.playing = false;
-  if (state.timer) { clearTimeout(state.timer); state.timer = null; }
-  el("btnPlay").textContent = "▶ 播放";
-}
-
-// ── 事件绑定 ────────────────────────────────────────────────────────────
-el("btnRoute").addEventListener("click", plan);
-el("btnClear").addEventListener("click", () => {
-  state.src = state.dst = null;
-  stopPlayback();
-  state.markers.forEach(m => m.setStyle({ fillColor: COLORS.base, fillOpacity: 0.55, radius: 3 }));
-  state.frontierSet = new Set();
-  if (state.pathLayer) { map.removeLayer(state.pathLayer); state.pathLayer = null; }
-  el("stats").innerHTML = '<div class="hint">还没有规划路线</div>';
-  el("btnPlay").disabled = true;
-  el("btnReset").disabled = true;
-  state.total = 0; setStep(0);
-  updatePickUI();
-});
-el("btnPlay").addEventListener("click", () => state.playing ? stopPlayback() : startPlayback());
-el("btnReset").addEventListener("click", () => { stopPlayback(); setStep(0); });
-el("scrub").addEventListener("input", e => { stopPlayback(); setStep(parseInt(e.target.value, 10)); });
-el("speed").addEventListener("change", () => { if (state.playing) { stopPlayback(); startPlayback(); } });
-el("traceOn").addEventListener("change", () => {
-  el("btnPlay").disabled = !el("traceOn").checked;
-});
-
-el("btnPlay").disabled = true;
-el("btnReset").disabled = true;
-init();
-</script>
+  <script src="assets/leaflet/leaflet.js"></script>
+  <script src="api-config.js?v=6"></script>
+  <script src="multi-route-api.js?v=4"></script>
+  <script src="a2-api.js?v=13"></script>
+  <script src="a3-api.js?v=4"></script>
+  <script src="ch-api.js?v=2"></script>
+  <script src="ch-replay.js?v=9"></script>
+  <script src="performance-dashboard.js?v=23"></script>
+  <script src="app.js?v=91"></script>
 </body>
 </html>

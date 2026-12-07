@@ -1,0 +1,17 @@
+{
+  "single": "{\"path\":156,\"time\":\"37\",\"expanded\":\"10,942\",\"dockHeight\":220,\"energyHidden\":true}",
+  "share": "{\"length\":247,\"hasRoute\":true,\"head\":\"http://127.0.0.1:5173/#route=eyJ2IjoxLCJzb3VyY2UiOiJzaW5nbGUiLCJjYW5kaWRhdGUiOm51bGwsInN0Y\"}",
+  "exportGpx": "{\"gpxLength\":37963,\"gpxHead\":\"<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<gpx version=\\\"1.1\\\" creator=\\\"G4 \",\"geoType\":\"FeatureCollection\",\"geoFeatures\":3}",
+  "multi": "{\"candidates\":3,\"labels\":[\"最快\",\"最短\",\"风景偏好\"],\"recommended\":\"风景偏好\",\"legendHidden\":false}",
+  "multiEnergy": "{\"energyHidden\":false,\"total\":\"5.88\",\"per100\":\"15.95\",\"range\":\"376\",\"dockHeight\":245,\"pageScroll\":438,\"pageClient\":183}",
+  "traffic": "{\"seed\":12345,\"step\":2,\"count\":1205,\"p50\":1.504,\"p90\":2.653,\"custom\":1,\"summary\":\"中度 · 1205 条拥堵边 · P50 1.50× · P90 2.65× · 封路 0 条 · 自定义事件 1 条\"}",
+  "reroute": "{\"status\":\"保持原路\",\"summary\":\"本次运行reroute-1796638466710-001 触发原因拥堵 路线变化未变化 变化里程0.00 km 时间变化+0.0 s 汇合距离0.00 km 旧路线状态旧路线可用 切换原因保持原路线\"}",
+  "algorithm": "{\"a2Cards\":0,\"a3Cards\":0,\"a2Dataset\":\"guangdong\"}",
+  "drive": {
+    "drive1": "{\"progress\":\"3%\",\"remaining\":\"剩余 35.63 km\"}",
+    "paused1": "3%",
+    "paused2": "3%",
+    "resumed": "6%"
+  },
+  "errors": []
+}
