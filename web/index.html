@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>G4 / 车辆导航实验室</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238b1a3a'/%3E%3Cpath d='M18 40c0-12 8-20 20-20h8v8h-8c-7 0-12 5-12 12v8h-8z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=98">
+  <link rel="stylesheet" href="styles.css?v=99">
 </head>
 <body>
   <main class="app-shell">
@@ -167,6 +168,12 @@
             <input id="endNode" value="" placeholder="请输入终点" aria-label="终点" readonly>
           </label>
         </div>
+        <div class="coordinate-entry" aria-label="经纬度输入起终点">
+          <label class="field"><span>起点坐标</span><input id="startCoordinate" type="text" placeholder="纬度,经度" autocomplete="off"></label>
+          <label class="field"><span>终点坐标</span><input id="endCoordinate" type="text" placeholder="纬度,经度" autocomplete="off"></label>
+          <button class="button button-quiet" id="applyCoordinateBtn" type="button">应用坐标</button>
+        </div>
+        <p class="coordinate-hint">支持“纬度,经度”或“经度,纬度”；也可直接在地图上点选。</p>
         <div class="nav-stop-summary" id="navStopSummary">请在地图上依次点击起点和终点，位置会自动吸附到最近的道路节点。</div>
 
         <div class="control-actions control-actions-priority">
@@ -449,7 +456,7 @@
               <div class="metric"><span>路线距离</span><strong id="distanceMetric">—</strong><small>km</small></div>
               <div class="metric"><span>预估用时</span><strong id="estimatedTimeMetric">—</strong><small>min</small></div>
               <div class="metric"><span>搜索扩展</span><strong id="expandedMetric">—</strong><small>nodes</small></div>
-              <div class="metric"><span>搜索耗时</span><strong id="queryMetric">—</strong><small>ms</small></div>
+              <div class="metric"><span>接口耗时</span><strong id="queryMetric">—</strong><small>ms</small></div>
             </div>
             <section class="energy-summary" id="energySummary" hidden aria-label="能耗与续航">
               <div class="section-line"><span>能耗与续航</span><span id="energyModelLabel">—</span></div>
@@ -497,6 +504,6 @@
   <script src="ch-api.js?v=2"></script>
   <script src="ch-replay.js?v=9"></script>
   <script src="performance-dashboard.js?v=23"></script>
-  <script src="app.js?v=91"></script>
+  <script src="app.js?v=93"></script>
 </body>
 </html>
