@@ -259,7 +259,11 @@ function routeSegmentDistances(ids) {
 function routeDistance(ids) { return routeSegmentDistances(ids).reduce((total, distance) => total + distance, 0); }
 
 function edgeEstimatedSeconds(edge) {
-  const direct = Number(edge?.effective_travel_time_s ?? edge?.estimated_time_s);
+  // Multi-route candidates expose estimated_time_s (the value shown on the
+  // candidate card). Legacy /api/route edges expose travel_time_s separate
+  // from signal_wait_s. Prefer estimated_time_s so card, summary, GPX and
+  // animation all use the same ETA.
+  const direct = Number(edge?.estimated_time_s ?? edge?.effective_travel_time_s);
   if (Number.isFinite(direct) && direct >= 0) return direct;
   const travel = Number(edge?.travel_time_s);
   const wait = Number(edge?.signal_wait_s ?? 0);
@@ -1818,6 +1822,7 @@ function applyCandidateRoute(candidate, index, options = {}) {
   document.querySelector('.workspace')?.classList.add('route-planned');
   rememberRouteHistory({ algorithm: 'A*', mode: label });
   updateMetrics(true);
+  setText('resultBadge', '已规划');
   setText('strategyLabel', `多路径 · ${label}`);
   $('routeProgress').style.width = '0%';
   setText('progressValue', '0%');
@@ -1866,6 +1871,7 @@ async function fillMultiRouteAlternatives(runId, baseCandidates, controller, req
     const merged = mergeMultiRouteCandidates(baseCandidates, fallback.candidates || []);
     if (merged.length <= count) {
       setText('multiRouteHint', `${runId} · 当前起终点只有一条合理路线（四个目标与 alternatives 重合），未生成额外备选`);
+      setText('multiRouteStatus', '完成');
       return;
     }
     const selectedId = multiRouteCandidates[selectedMultiRouteIndex]?.id;
@@ -1878,6 +1884,7 @@ async function fillMultiRouteAlternatives(runId, baseCandidates, controller, req
     renderMultiRouteMap();
     renderMultiRoutePanel();
     setText('multiRouteHint', `${runId} · 已补足到 ${merged.length} 条候选`);
+    setText('multiRouteStatus', '完成');
     setStatus(`备选路线已补足 · ${merged.length} 条`, 'ready');
   } catch (error) {
     if (error?.code !== 'ABORTED') setText('multiRouteHint', `${runId} · 补足失败，保留 ${count} 条候选`);
@@ -1962,6 +1969,7 @@ async function runMultiRoute() {
     renderMultiRouteMap();
     renderMultiRoutePanel();
     renderTrafficSummary();
+    setText('multiRouteStatus', multiRouteCandidates.length < 4 ? '完成 · 补足中' : '完成');
     openStage('alternatives');
     const allCoordinates = multiRouteCandidates.flatMap(multiRouteGeometry);
     if (allCoordinates.length > 1) {
