@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime dependency
+        run: python -m pip install --upgrade pip numpy
+      - name: Compile Python
+        run: python -m compileall -q api src tests tools
+      - name: Structure tests
+        run: python -m unittest discover -s tests -p "test_structure.py" -v
+      - name: Check frontend assets
+        run: test -f web/index.html && test -f web/app.js && test -f web/styles.css
