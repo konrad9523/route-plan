@@ -258,9 +258,22 @@ function routeSegmentDistances(ids) {
 
 function routeDistance(ids) { return routeSegmentDistances(ids).reduce((total, distance) => total + distance, 0); }
 
+function edgeEstimatedSeconds(edge) {
+  // Multi-route candidates expose estimated_time_s (the value shown on the
+  // candidate card). Legacy /api/route edges expose travel_time_s separate
+  // from signal_wait_s. Prefer estimated_time_s so card, summary, GPX and
+  // animation all use the same ETA.
+  const direct = Number(edge?.estimated_time_s ?? edge?.effective_travel_time_s);
+  if (Number.isFinite(direct) && direct >= 0) return direct;
+  const travel = Number(edge?.travel_time_s);
+  const wait = Number(edge?.signal_wait_s ?? 0);
+  if (Number.isFinite(travel) && travel >= 0) return travel + (Number.isFinite(wait) ? wait : 0);
+  return NaN;
+}
+
 function routeEstimatedTimeSeconds() {
   const times = (activeRouteEdges || [])
-    .map((edge) => Number(edge.effective_travel_time_s ?? edge.estimated_time_s))
+    .map((edge) => edgeEstimatedSeconds(edge))
     .filter(Number.isFinite);
   if (times.length) return times.reduce((total, value) => total + value, 0);
   return routeDistance(activeRoute) / (60 / 3.6);
@@ -460,6 +473,47 @@ function setEndpointFromLatLng(kind, latlng) {
   setFieldValue(kind === 'start' ? 'startNode' : 'endNode', `${coords[0].toFixed(5)}, ${coords[1].toFixed(5)} · 待路网吸附`);
   updateNavStopSummary();
   return key;
+}
+
+function parseCoordinateValue(value) {
+  const parts = String(value || '').trim().split(/[,，\s]+/).filter(Boolean);
+  if (parts.length !== 2) throw new Error('坐标格式应为“纬度,经度”');
+  let first = Number(parts[0]);
+  let second = Number(parts[1]);
+  if (!Number.isFinite(first) || !Number.isFinite(second)) throw new Error('坐标必须是数字');
+  // Allow both lat,lon and lon,lat; a longitude outside [-90, 90] is the cue.
+  if (Math.abs(first) > 90 && Math.abs(second) <= 90) {
+    [first, second] = [second, first];
+  }
+  const lat = first;
+  const lon = second;
+  if (lat < -90 || lat > 90) throw new Error('纬度应在 -90 到 90 之间');
+  if (lon < -180 || lon > 180) throw new Error('经度应在 -180 到 180 之间');
+  return [lat, lon];
+}
+
+function applyCoordinateEndpoints() {
+  try {
+    const start = parseCoordinateValue($('startCoordinate')?.value);
+    const end = parseCoordinateValue($('endCoordinate')?.value);
+    setEndpointFromLatLng('start', L.latLng(start[0], start[1]));
+    setEndpointFromLatLng('end', L.latLng(end[0], end[1]));
+    clearMultiRouteResult();
+    activeRoute = [];
+    activeRouteEdges = [];
+    activeRouteEnergy = null;
+    cancelAnimations();
+    draw();
+    updateMetrics(false);
+    syncTrafficControls();
+    map.fitBounds(L.latLngBounds([start, end]), { padding: [70, 70], maxZoom: 15, animate: true });
+    setText('resultBadge', '待规划');
+    setText('routeHint', '坐标已设置，点击“开始规划”');
+    setStatus('已通过坐标设置起终点，可开始规划', 'ready');
+  } catch (error) {
+    markRouteFailure(`坐标输入错误 · ${error.message}`);
+    setStatus(`坐标输入错误 · ${error.message}`, 'error');
+  }
 }
 
 async function moveEndpoint(kind, latlng) {
@@ -1132,6 +1186,8 @@ async function rerouteWithTraffic(trigger = 'traffic') {
     setRouteSummaryCollapsed(false);
     draw();
     updateMetrics(true);
+    setText('resultBadge', '已规划');
+    fitRouteToMap();
     renderRerouteResult(runId, payload);
     setText('trafficExperimentStatus', `${runId} · 重规划完成 · ${trigger}`);
     setStatus(`动态重规划完成 · ${runId}`, 'ready');
@@ -1146,6 +1202,9 @@ async function rerouteWithTraffic(trigger = 'traffic') {
       setText('resultBadge', '行驶中');
     }
     setText('trafficExperimentStatus', `${runId} · 重规划失败 · ${error.message}`);
+    if (!driveState) {
+      markRouteFailure(`重规划失败 · ${error.message}`);
+    }
     setStatus(`动态重规划失败 · ${runId} · ${error.message}${trigger === 'battery' ? '（低电量重规划需要路网含充电站数据）' : ''}`, 'error');
   } finally {
     if (activeRerouteRunId === runId) {
@@ -1693,6 +1752,8 @@ function renderMultiRouteError(runId, error) {
     if (element) element.hidden = true;
   });
   setText('multiRouteStatus', '查询失败');
+  setText('resultBadge', '查询失败');
+  setText('routeHint', `多路径查询失败 · ${error.message || '请重试'}`);
   const legend = $('multiRouteLegend');
   if (legend) legend.hidden = true;
   const recommendation = $('routeRecommendation');
@@ -1761,6 +1822,7 @@ function applyCandidateRoute(candidate, index, options = {}) {
   document.querySelector('.workspace')?.classList.add('route-planned');
   rememberRouteHistory({ algorithm: 'A*', mode: label });
   updateMetrics(true);
+  setText('resultBadge', '已规划');
   setText('strategyLabel', `多路径 · ${label}`);
   $('routeProgress').style.width = '0%';
   setText('progressValue', '0%');
@@ -1809,6 +1871,7 @@ async function fillMultiRouteAlternatives(runId, baseCandidates, controller, req
     const merged = mergeMultiRouteCandidates(baseCandidates, fallback.candidates || []);
     if (merged.length <= count) {
       setText('multiRouteHint', `${runId} · 当前起终点只有一条合理路线（四个目标与 alternatives 重合），未生成额外备选`);
+      setText('multiRouteStatus', '完成');
       return;
     }
     const selectedId = multiRouteCandidates[selectedMultiRouteIndex]?.id;
@@ -1821,6 +1884,7 @@ async function fillMultiRouteAlternatives(runId, baseCandidates, controller, req
     renderMultiRouteMap();
     renderMultiRoutePanel();
     setText('multiRouteHint', `${runId} · 已补足到 ${merged.length} 条候选`);
+    setText('multiRouteStatus', '完成');
     setStatus(`备选路线已补足 · ${merged.length} 条`, 'ready');
   } catch (error) {
     if (error?.code !== 'ABORTED') setText('multiRouteHint', `${runId} · 补足失败，保留 ${count} 条候选`);
@@ -1905,6 +1969,7 @@ async function runMultiRoute() {
     renderMultiRouteMap();
     renderMultiRoutePanel();
     renderTrafficSummary();
+    setText('multiRouteStatus', multiRouteCandidates.length < 4 ? '完成 · 补足中' : '完成');
     openStage('alternatives');
     const allCoordinates = multiRouteCandidates.flatMap(multiRouteGeometry);
     if (allCoordinates.length > 1) {
@@ -2052,8 +2117,14 @@ function renderExternalRouteResult(runId, payload, error = null) {
   selectedExternalProviders.clear();
   layers.externalRoute.clearLayers();
   const successful = results.filter((item) => item?.status === 'ok').length;
-  setText('externalRouteStatus', `${successful}/${results.length} 个服务成功`);
+  results.forEach((item) => {
+    if (item?.status === 'ok' && externalRouteCoordinates(item).length > 1) {
+      selectedExternalProviders.add(item.provider);
+    }
+  });
+  setText('externalRouteStatus', `${successful}/${results.length} 个服务成功 · 已自动显示`);
   renderExternalRouteSummary();
+  renderExternalRouteMap();
   renderMultiRouteMapLegend();
 }
 
@@ -2115,7 +2186,7 @@ function routeExportCoordinates() {
 function routeExportMeta() {
   const distance = routeDistance(activeRoute);
   const times = (activeRouteEdges || [])
-    .map((edge) => Number(edge.estimated_time_s ?? edge.effective_travel_time_s))
+    .map((edge) => edgeEstimatedSeconds(edge))
     .filter(Number.isFinite);
   const duration = times.length ? times.reduce((sum, value) => sum + value, 0) : distance / (60 / 3.6);
   const candidate = multiRouteCandidates[selectedMultiRouteIndex];
@@ -2395,9 +2466,28 @@ function applySkin(skin, announce = true) {
   if (announce) setStatus(`已切换配色 · ${skinDefinitions[nextSkin].label}`, 'ready');
 }
 
+function markRouteFailure(message) {
+  setText('resultBadge', activeRoute.length > 1 ? '规划失败' : '待规划');
+  setText('routeHint', message || '规划失败，请重试');
+  setText('progressValue', '0%');
+  const bar = $('routeProgress');
+  if (bar) bar.style.width = '0%';
+}
+
+function fitRouteToMap() {
+  if (activeRoute.length < 2) return;
+  const points = latLngs(activeRoute).filter(Boolean);
+  if (points.length < 2) return;
+  map.fitBounds(L.latLngBounds(points), {
+    paddingTopLeft: [75, 75],
+    paddingBottomRight: [75, 260],
+    maxZoom: 15,
+    animate: true
+  });
+}
+
 function updateMetrics(done = true) {
-  const distance = routeDistance(activeRoute);
-  const segmentDistances = routeSegmentDistances(activeRoute);
+  const distance = routeDistance(activeRoute);  const segmentDistances = routeSegmentDistances(activeRoute);
   const expandedRaw = lastSearchStats.expanded;
   const expanded = expandedRaw == null ? NaN : Number(expandedRaw);
   setText('distanceMetric', (distance / 1000).toFixed(2));
@@ -2593,10 +2683,13 @@ function renderSearchSnapshot(snapshot, displayState) {
 
 async function replay() {
   if (!startCoords || !endCoords) {
+    setText('resultBadge', '待规划');
+    setText('routeHint', '请先设置起点和终点');
     setStatus('请先在地图上点击道路设置起点和终点');
     return;
   }
   cancelAnimations(); busy = true; setButtons(true); setStatus('正在展开搜索边界…', 'live');
+  setText('resultBadge', '规划中');
   const runId = ++externalRouteRunId;
   clearExternalRouteResult();
   const externalPromise = $('callExternalRoutes')?.checked
@@ -2610,7 +2703,7 @@ async function replay() {
     plan = { path: payload.path || [], edgePath: payload.edges || [], snapshots: payload.snapshots || [], expanded: payload.expanded || 0, queuePushes: payload.queuePushes || 0 };
     plan.serverMs = payload.server_ms;
   } catch (error) {
-    busy = false; setButtons(false); setStatus(`后端路径规划失败 · ${error.message}`, 'ready');
+    busy = false; setButtons(false); markRouteFailure(`后端路径规划失败 · ${error.message}`); setStatus(`后端路径规划失败 · ${error.message}`, 'error');
     return;
   }
   // Do not wait for OSRM/Valhalla: the local G4 result and animation stay responsive.
@@ -2618,7 +2711,7 @@ async function replay() {
   const searchElapsed = Number.isFinite(plan.serverMs) ? plan.serverMs : 0;
   const token = animationToken;
   if (!plan.path.length) {
-    busy = false; setButtons(false); setStatus('当前约束下没有找到可行路径'); setText('routeHint', '请检查高速、拥堵或避让区设置');
+    busy = false; setButtons(false); setText('resultBadge', '无路线'); setText('routeHint', '当前约束下没有找到可行路径，请检查偏好或封路设置'); setStatus('当前约束下没有找到可行路径', 'ready');
     return;
   }
   if (!$('searchAnimation')?.checked) {
@@ -2633,7 +2726,7 @@ async function replay() {
     rememberRouteHistory();
     setRouteSummaryCollapsed(false);
     busy = false; setButtons(false);
-    draw(); updateMetrics(true);
+    draw(); updateMetrics(true); setText('resultBadge', '已规划'); fitRouteToMap();
     setStatus(`规划完成 · 已扩展 ${plan.expanded} 个道路节点`, 'ready');
     return;
   }
@@ -2666,7 +2759,7 @@ async function replay() {
   rememberRouteHistory();
   setRouteSummaryCollapsed(false);
   busy = false; setButtons(false);
-  draw(); updateMetrics(true); setStatus(`规划完成 · 已扩展 ${plan.expanded} 个道路节点`, 'ready');
+  draw(); updateMetrics(true); setText('resultBadge', '已规划'); fitRouteToMap(); setStatus(`规划完成 · 已扩展 ${plan.expanded} 个道路节点`, 'ready');
 }
 
 async function runPlan() {
@@ -2737,7 +2830,7 @@ function buildDrivePath() {
     cumulative[index] = cumulative[index - 1] + geographicDistance(points[index - 1], points[index]);
   }
   const totalDistance = Math.max(1, cumulative[cumulative.length - 1] || routeDistance(activeRoute));
-  const edgeTimes = edges.map((edge) => Number(edge.estimated_time_s ?? edge.effective_travel_time_s)).filter(Number.isFinite);
+  const edgeTimes = edges.map((edge) => edgeEstimatedSeconds(edge)).filter(Number.isFinite);
   const totalTime = edgeTimes.reduce((sum, value) => sum + value, 0);
   const duration = Math.min(30, Math.max(6, totalTime > 0 ? (totalTime / 60) * 1.2 : (totalDistance / 1000) * 0.18));
   return { points, cumulative, totalDistance, duration, edgeStarts };
@@ -3079,6 +3172,7 @@ $('trafficSeed').addEventListener('change', () => {
 $('fitBtn').addEventListener('click', () => { if (activeRoute.length > 1) map.fitBounds(L.latLngBounds(latLngs(activeRoute)), { paddingTopLeft: [75, 75], paddingBottomRight: [75, 240], animate: true }); });
 $('mapSearchBtn').addEventListener('click', runMapSearch);
 $('mapSearchInput').addEventListener('keydown', (event) => { if (event.key === 'Enter') runMapSearch(); });
+$('applyCoordinateBtn').addEventListener('click', applyCoordinateEndpoints);
 $('panelCloseBtn')?.addEventListener('click', () => setNavigationPanelOpen(false));
 $('modePanelCloseBtn')?.addEventListener('click', () => setNavigationPanelOpen(false));
 document.querySelectorAll('[data-mode]').forEach((button) => {

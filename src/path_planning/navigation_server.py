@@ -7,10 +7,12 @@ Python standard library so the project can be started with one double click.
 
 from __future__ import annotations
 
+from contextlib import closing
 import gzip
 import heapq
 import json
 import math
+import numpy as np
 import os
 import re
 import sqlite3
@@ -21,7 +23,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .a3_route_backend import close_backends, get_backend
+from .a3_route_backend import ROUTABLE_HIGHWAYS, close_backends, get_backend
 from .external_routes import query_routes
 from .multi_route_planner import (
     NoRouteError, plan_alternative_routes, plan_objective_routes, plan_reroute,
@@ -29,13 +31,11 @@ from .multi_route_planner import (
 from .network_traffic import (
     build_network_scenario, merge_traffic_events, scenario_summary,
 )
+from .route_snapping import SnapOptions, snap_candidates, plan_with_snapping, plan_with_nearest_snapping, nearest_node_snap
 
 
 ROOT = Path(os.environ.get("G4_DESKTOP_ROOT", Path(__file__).resolve().parents[2]))
 DATA_ROOT = Path(os.environ.get("G4_DATA_ROOT", ROOT / "data"))
-# The A2 delivery package keeps its frontend in ``frontend/``.  The G4 source
-# project keeps the existing A4 frontend at the project root, so prefer the
-# package layout when present and otherwise serve the current project files.
 FRONTEND_ROOT = ROOT / "web"
 DATASET_DB_FILES = {
     "guangdong": DATA_ROOT / "server" / "guangdong-roads.sqlite",
@@ -115,10 +115,6 @@ def scenario_edge_payload(backend, scenario: dict, closed_edge_ids=()) -> dict:
         "bounds": bounds,
         "closure_count": len(closures),
     }
-ROUTABLE_HIGHWAYS = (
-    "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
-    "secondary", "secondary_link", "tertiary", "tertiary_link",
-)
 CH_EVENT_FILES = {
     "guangdong": DATA_ROOT / "ch-events-guangdong.json",
 }
@@ -162,7 +158,7 @@ def error_payload(error_code: str, message: object, **extra) -> dict:
 def load_sqlite_metadata(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         table = "metadata" if "metadata" in tables else "meta" if "meta" in tables else None
         if table is None:
@@ -199,7 +195,7 @@ def load_ch_replay(dataset: str) -> dict:
                     node_ids.add(str(shortcut[key]))
 
     coordinates: dict[str, dict[str, float]] = {}
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         node_list = list(node_ids)
         for offset in range(0, len(node_list), 900):
             chunk = node_list[offset:offset + 900]
@@ -279,7 +275,7 @@ def load_route_graph(dataset: str) -> dict:
     if not database or not database.exists():
         raise ValueError(f"数据集不可用：{dataset}")
     started = time.perf_counter()
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         source_column, target_column, _, _ = _edge_columns(connection)
         coordinates = {
             str(node_id): (float(lat), float(lon))
@@ -311,43 +307,22 @@ def snap_graph_node(
     coords: tuple[float, float],
     *,
     coordinates: dict[str, tuple[float, float]] | None = None,
+    backend=None,
+    avoid_highway: bool = False,
+    avoid_toll: bool = False,
+    role: str = "start",
 ) -> tuple[str, float]:
-    database = DATASET_DB_FILES.get(dataset)
-    if not database or not database.exists():
-        raise ValueError(f"数据集不可用：{dataset}")
-    coordinate_index = coordinates or load_route_graph(dataset)["coordinates"]
-    lat, lon = coords
-    for span in (0.02, 0.06, 0.2):
-        with sqlite3.connect(database) as connection:
-            source_column, target_column, geometry_column, edge_key = _edge_columns(connection)
-            rows = connection.execute(
-                f"""
-                SELECT e.{source_column}, e.{target_column}, e.{geometry_column}
-                FROM edge_rtree AS r JOIN edges AS e ON e.{edge_key} = r.edge_id
-                WHERE r.max_lon >= ? AND r.min_lon <= ?
-                  AND r.max_lat >= ? AND r.min_lat <= ?
-                  AND e.highway IN ({','.join('?' for _ in ROUTABLE_HIGHWAYS)})
-                LIMIT 5000
-                """,
-                (lon - span, lon + span, lat - span, lat + span, *ROUTABLE_HIGHWAYS),
-            ).fetchall()
-        best: tuple[str, float] | None = None
-        for source, target, geometry_value in rows:
-            points = _geometry_points(geometry_value)
-            if len(points) < 2:
-                continue
-            distance = min(point_to_segment_distance(coords, points[index], points[index + 1]) for index in range(len(points) - 1))
-            for node_id in (str(source), str(target)):
-                node = coordinate_index.get(node_id)
-                if not node:
-                    continue
-                node_distance = geographic_distance(coords, node)
-                candidate = (node_id, node_distance)
-                if best is None or candidate[1] < best[1]:
-                    best = candidate
-        if best:
-            return best
-    raise ValueError("点击位置附近没有可用道路节点")
+    """Compatibility adapter for the unified nearest-node snapping policy."""
+    if backend is None:
+        database = DATASET_DB_FILES.get(dataset)
+        if not database or not database.exists():
+            raise ValueError(f"数据集不可用：{dataset}")
+        backend = get_backend(dataset, database)
+    node, distance = nearest_node_snap(
+        backend, coords,
+        options={"avoid_highway": avoid_highway, "avoid_toll": avoid_toll},
+    )
+    return node, distance
 
 
 def build_legacy_route_response(
@@ -368,6 +343,7 @@ def build_legacy_route_response(
     use_observed_speed: bool = False,
     prefer_scenic: bool = False,
     prefer_charging: bool = False,
+    snap_info: dict | None = None,
 ) -> dict:
     """Keep the original navigation endpoint on the selected A3 algorithm.
 
@@ -408,6 +384,7 @@ def build_legacy_route_response(
     }
     return {
         **result,
+        **(snap_info or {}),
         "schema_version": ROUTE_SCHEMA_VERSION,
         "service_version": SERVICE_VERSION,
         "nodes": nodes,
@@ -429,6 +406,41 @@ def build_legacy_route_response(
         "selected_profile": profile,
         "server_ms": round((time.perf_counter() - request_started) * 1000, 3),
         "graph_load_ms": round(backend.loaded_ms, 3),
+    }
+
+
+def _nearest_snap_info(
+    start_id: str, start_distance: float,
+    end_id: str, end_distance: float,
+    start_coords: tuple[float, float], end_coords: tuple[float, float],
+    started: float,
+) -> dict:
+    return {
+        "snap_start_edge": None,
+        "snap_start_node": start_id,
+        "snap_start_m": round(start_distance, 3),
+        "snap_end_edge": None,
+        "snap_end_node": end_id,
+        "snap_end_m": round(end_distance, 3),
+        "snap_fallback_used": False,
+        "snap_candidate_count": {"start": 1, "end": 1},
+        "snap_attempt_count": 1,
+        "snap_radius_m": None,
+        "snap_ms": round((time.perf_counter() - started) * 1000, 3),
+        "snap_start": {
+            "click": {"lat": start_coords[0], "lon": start_coords[1]},
+            "node": start_id,
+            "access_node": start_id,
+            "access_m": round(start_distance, 3),
+        },
+        "snap_end": {
+            "click": {"lat": end_coords[0], "lon": end_coords[1]},
+            "node": end_id,
+            "access_node": end_id,
+            "access_m": round(end_distance, 3),
+        },
+        "snap_access_model": "nearest_node_v1",
+        "snap_metrics_scope": "route metrics exclude endpoint snap distance",
     }
 
 
@@ -673,22 +685,25 @@ class Handler(SimpleHTTPRequestHandler):
 
             started = time.perf_counter()
             backend = get_backend(dataset, DATASET_DB_FILES[dataset])
-            start_id, start_distance = snap_graph_node(
-                dataset, start_coords, coordinates=backend.coordinates
-            )
-            end_id, end_distance = snap_graph_node(
-                dataset, end_coords, coordinates=backend.coordinates
-            )
-
             if parsed.path == "/api/route":
+                snap_started = time.perf_counter()
+                start_id, start_distance = snap_graph_node(
+                    dataset, start_coords,
+                    coordinates=backend.coordinates, backend=backend,
+                    avoid_highway=avoid_highway, avoid_toll=avoid_toll,
+                )
+                end_id, end_distance = snap_graph_node(
+                    dataset, end_coords,
+                    coordinates=backend.coordinates, backend=backend,
+                    avoid_highway=avoid_highway, avoid_toll=avoid_toll,
+                )
+                snap_info = _nearest_snap_info(
+                    start_id, start_distance, end_id, end_distance,
+                    start_coords, end_coords, snap_started,
+                )
                 legacy_result = build_legacy_route_response(
-                    backend,
-                    dataset,
-                    start_id,
-                    end_id,
-                    start_distance,
-                    end_distance,
-                    algorithm,
+                    backend, dataset, start_id, end_id,
+                    start_distance, end_distance, algorithm,
                     profile=selected_profile,
                     capture_snapshots=include_snapshots,
                     request_started=started,
@@ -698,10 +713,10 @@ class Handler(SimpleHTTPRequestHandler):
                     use_observed_speed=use_observed_speed,
                     prefer_scenic=prefer_scenic,
                     prefer_charging=prefer_charging,
+                    snap_info=snap_info,
                 )
                 self.send_json(HTTPStatus.OK, legacy_result, cache_seconds=0)
                 return
-
             traffic_scenario = None
             if traffic_level != "off":
                 scenario = get_cached_scenario(
@@ -733,35 +748,35 @@ class Handler(SimpleHTTPRequestHandler):
                 "reserve_range_km": reserve_range_km,
                 "vehicle": vehicle,
             }
-            if reroute_request:
-                multi_result = plan_reroute(
-                    backend, start_id, end_id,
-                    trigger=trigger,
-                    previous_edge_ids=previous_edge_ids,
-                    previous_edge_id=previous_edge_id,
-                    primary_profile=selected_profile,
-                    max_time_factor=max_time_factor,
-                    max_distance_factor=max_distance_factor,
+            def plan_access_pair(start_id, end_id):
+                if reroute_request:
+                    return plan_reroute(
+                        backend, start_id, end_id, trigger=trigger,
+                        previous_edge_ids=previous_edge_ids, previous_edge_id=previous_edge_id,
+                        primary_profile=selected_profile, max_time_factor=max_time_factor,
+                        max_distance_factor=max_distance_factor, **common_options,
+                    )
+                if candidate_strategy == "objectives":
+                    return plan_objective_routes(
+                        backend, start_id, end_id, primary_profile=selected_profile,
+                        max_time_factor=max_time_factor, max_distance_factor=max_distance_factor,
+                        **common_options,
+                    )
+                return plan_alternative_routes(
+                    backend, start_id, end_id, profile=selected_profile,
+                    max_share_factor=max_share_factor, max_weight_factor=max_weight_factor,
+                    edge_penalty_factor=edge_penalty_factor, max_attempts=max_attempts,
                     **common_options,
                 )
-            elif candidate_strategy == "objectives":
-                multi_result = plan_objective_routes(
-                    backend, start_id, end_id,
-                    primary_profile=selected_profile,
-                    max_time_factor=max_time_factor,
-                    max_distance_factor=max_distance_factor,
-                    **common_options,
-                )
-            else:
-                multi_result = plan_alternative_routes(
-                    backend, start_id, end_id,
-                    profile=selected_profile,
-                    max_share_factor=max_share_factor,
-                    max_weight_factor=max_weight_factor,
-                    edge_penalty_factor=edge_penalty_factor,
-                    max_attempts=max_attempts,
-                    **common_options,
-                )
+
+            multi_result, snap_info = plan_with_nearest_snapping(
+                backend, start_coords, end_coords, plan_access_pair, options=common_options,
+                start_heading_deg=None if start.get("heading_deg") is None else float(start["heading_deg"]),
+                end_heading_deg=None if end.get("heading_deg") is None else float(end["heading_deg"]),
+            )
+            start_id, end_id = snap_info["snap_start_node"], snap_info["snap_end_node"]
+            start_distance = snap_info["snap_start"]["access_m"]
+            end_distance = snap_info["snap_end"]["access_m"]
             candidates = multi_result["routes"]
             visible_node_ids: set[str] = set()
             selected_result = candidates[0]
@@ -782,6 +797,7 @@ class Handler(SimpleHTTPRequestHandler):
                 candidate["nodes"] = nodes
             response = {
                 **selected_result,
+                **snap_info,
                 "schema_version": ROUTE_SCHEMA_VERSION,
                 "service_version": SERVICE_VERSION,
                 "candidates": candidates,
@@ -809,7 +825,9 @@ class Handler(SimpleHTTPRequestHandler):
                 response["reroute"] = reroute_info
             self.send_json(HTTPStatus.OK, response, cache_seconds=0)
         except NoRouteError as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, error_payload("NO_ROUTE", error))
+            self.send_json(HTTPStatus.BAD_REQUEST, error_payload(
+                "NO_ROUTE", error, **getattr(error, "snap_info", {}),
+            ))
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, error_payload("INVALID_REQUEST", error))
         except Exception as error:  # Keep a failed route request JSON-shaped for the UI.

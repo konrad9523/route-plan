@@ -1941,3 +1941,13 @@ body.skin-coast .analysis-progress span { background: var(--theme-accent); }
   .custom-event-grid { grid-template-columns: 1fr; }
   .energy-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Coordinate endpoint entry */
+.coordinate-entry { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: end; margin-top: 7px; }
+.coordinate-entry .field { margin: 0; }
+.coordinate-entry .button { min-height: 30px; padding: 0 9px; white-space: nowrap; }
+.coordinate-hint { margin: 4px 0 0; color: #8a9b9e; font-size: 9px; line-height: 1.4; }
+@media (max-width: 860px) {
+  .coordinate-entry { grid-template-columns: 1fr 1fr; }
+  .coordinate-entry .button { grid-column: 1 / -1; }
+}
