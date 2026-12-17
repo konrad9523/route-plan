@@ -1,0 +1,70 @@
+{
+  "status": "historical-acceptance-PASS",
+  "acceptance_run": "merge_9rounds_20261129_235609_857578",
+  "accepted_at": "2026-11-29",
+  "note": "仅为已核实本地验收的摘录，未随GitHub提交SQLite、原始API响应或速度CSV。绝非实时数据。",
+  "regions": {
+    "nanshan": {
+      "nodes": 13357,
+      "directed_edges": 27893,
+      "signal_linked_unique_edges": 1282,
+      "car_charging_candidate_link_rows": 899,
+      "speed_input_rows": 16094,
+      "speed_qualified_rows": 7916,
+      "speed_unique_qualified_edges": 2982,
+      "speed_selected_unique_edges": 2982,
+      "speed_unique_edge_coverage_pct": 10.69085,
+      "sqlite_integrity_check": "ok",
+      "orphan_poi_edge_links": 0,
+      "output_sqlite_sha256": "8cdab48d50e60fee936aa53a4fa393668c30ddc95051e81d85a446ddbe3d3b4a"
+    },
+    "shenzhen": {
+      "nodes": 85709,
+      "directed_edges": 176971,
+      "signal_linked_unique_edges": 7416,
+      "car_charging_candidate_link_rows": 13523,
+      "speed_input_rows": 266762,
+      "speed_qualified_rows": 134094,
+      "speed_unique_qualified_edges": 30160,
+      "speed_selected_unique_edges": 30160,
+      "speed_unique_edge_coverage_pct": 17.04234,
+      "sqlite_integrity_check": "ok",
+      "orphan_poi_edge_links": 0,
+      "output_sqlite_sha256": "1d0093e368d314805b71a477564eb1dc6215dc167e1cf057fe4a3a9096fa0457"
+    },
+    "guangdong": {
+      "nodes": 1072749,
+      "directed_edges": 2302459,
+      "signal_linked_unique_edges": 31549,
+      "car_charging_candidate_link_rows": 122920,
+      "speed_input_rows": 355881,
+      "speed_qualified_rows": 170732,
+      "speed_unique_qualified_edges": 38991,
+      "speed_selected_unique_edges": 38985,
+      "speed_unique_edge_coverage_pct": 1.69345,
+      "sqlite_integrity_check": "ok",
+      "orphan_poi_edge_links": 0,
+      "output_sqlite_sha256": "f5b44a92ceb062d8b09452459fa6bffcc649c633b89b2b5bf7bbfd0377f9b18b"
+    }
+  },
+  "shenzhen_route_verification": {
+    "date": "2026-11-28",
+    "eligible_od_pairs": 165,
+    "selection": "按原OD编号升序选四个规划目标均成功的前100对，非随机样本",
+    "tested_od_pairs": 100,
+    "route_records": 400,
+    "distinct_route_edges": 12348,
+    "edge_occurrences": 35493,
+    "all_slots_union_edge_occurrence_coverage_pct": 65.97,
+    "all_slots_union_length_weighted_coverage_pct": 89.28,
+    "routes_with_at_least_70pct_length_coverage": 358,
+    "continuous_route_errors": 0,
+    "slot_length_coverage_pct": {
+      "noon": 85.59,
+      "evening": 85.69,
+      "evening_late": 63.46,
+      "night": 76.81
+    },
+    "no_ground_truth_eta": true
+  }
+}
